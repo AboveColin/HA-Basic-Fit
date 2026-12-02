@@ -19,3 +19,14 @@ CONF_REDIRECT = "redirect"
 
 # Manufacturer string used for the Home Assistant device registry entry.
 MANUFACTURER = "Basic-Fit"
+
+# A club-only entry follows clubs without a Basic-Fit account. Its data holds
+# CONF_ENTRY_TYPE = ENTRY_TYPE_CLUBS; account entries do not set the key.
+CONF_ENTRY_TYPE = "entry_type"
+ENTRY_TYPE_CLUBS = "clubs"
+CLUB_ONLY_UNIQUE_ID = "club_busyness"
+
+# Options key holding the followed clubs as a list of Basic-Fit club ids.
+CONF_CLUBS = "clubs"
+CONF_SEARCH = "search"
+DEFAULT_CLUB_ONLY_TITLE = "Basic-Fit clubs"

@@ -2,6 +2,14 @@
   "config": {
     "step": {
       "user": {
+        "title": "Set up Basic-Fit",
+        "description": "Connect your Basic-Fit account, or only follow the expected busyness of one or more clubs. Club busyness needs no account.",
+        "menu_options": {
+          "account": "Basic-Fit account",
+          "clubs": "Club busyness only"
+        }
+      },
+      "account": {
         "title": "Connect your Basic-Fit account",
         "description": "1. Open this link in your browser and sign in to Basic-Fit:\n\n[Sign in to Basic-Fit]({authorize_url})\n\n2. After signing in, your browser is redirected to a page that will not load (an address starting with `com.basicfit.trainingapp:/oauthredirect?...`).\n3. Copy that full address from the browser's address bar and paste it below.",
         "data": {
@@ -9,6 +17,23 @@
         },
         "data_description": {
           "redirect": "The full `com.basicfit.trainingapp:/oauthredirect?code=...` address your browser was sent to after signing in."
+        }
+      },
+      "clubs": {
+        "title": "Find a club",
+        "description": "Enter a city, a club name or a postcode.",
+        "data": {
+          "search": "Search"
+        },
+        "data_description": {
+          "search": "For example Utrecht or 3561."
+        }
+      },
+      "clubs_select": {
+        "title": "Choose clubs to follow",
+        "description": "Each club you choose gets its own device with an expected busyness sensor, the busiest and quietest hour today, and an open sensor.",
+        "data": {
+          "clubs": "Clubs"
         }
       },
       "reauth_confirm": {
@@ -25,13 +50,40 @@
     "error": {
       "invalid_auth": "That address could not be used to sign in. Make sure you pasted the complete redirect address, then try again.",
       "cannot_connect": "Signed in, but could not reach Basic-Fit to read your membership. Please try again.",
-      "unknown": "Something went wrong. Please try again."
+      "unknown": "Something went wrong. Please try again.",
+      "club_search_failed": "Could not reach Basic-Fit to search for clubs. Please try again.",
+      "no_clubs_found": "No club matches that search. Try a city, a club name or a postcode.",
+      "no_club_selected": "Choose at least one club."
     },
     "abort": {
       "already_configured": "This Basic-Fit account is already set up.",
       "unknown_entry": "The account to re-authenticate could not be found.",
       "reauth_successful": "Basic-Fit was re-connected successfully.",
-      "wrong_account": "This login belongs to a different Basic-Fit account than the one being re-authenticated. Sign in with the original account instead."
+      "wrong_account": "This login belongs to a different Basic-Fit account than the one being re-authenticated. Sign in with the original account instead.",
+      "clubs_already_configured": "Club busyness is already set up. Use its options to add or remove clubs."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Followed clubs",
+        "description": "Clear a club to stop following it. To add clubs, enter a city, a club name or a postcode.",
+        "data": {
+          "clubs": "Followed clubs",
+          "search": "Search for clubs to add"
+        }
+      },
+      "add_clubs": {
+        "title": "Add clubs",
+        "description": "Choose the clubs to follow.",
+        "data": {
+          "clubs": "Clubs"
+        }
+      }
+    },
+    "error": {
+      "club_search_failed": "Could not reach Basic-Fit to search for clubs. Please try again.",
+      "no_clubs_found": "No club matches that search. Try a city, a club name or a postcode."
     }
   },
   "entity": {
@@ -49,10 +101,20 @@
       "muscle_mass": { "name": "Muscle mass" },
       "body_water": { "name": "Body water" },
       "bone_mass": { "name": "Bone mass" },
-      "badges": { "name": "Badges" }
+      "badges": { "name": "Badges" },
+      "expected_busyness": { "name": "Expected busyness" },
+      "busiest_hour_today": { "name": "Busiest hour today" },
+      "quietest_hour_today": { "name": "Quietest hour today" }
     },
     "binary_sensor": {
-      "has_debt": { "name": "Outstanding balance" }
+      "has_debt": { "name": "Outstanding balance" },
+      "open": {
+        "name": "Open",
+        "state": {
+          "on": "Open",
+          "off": "Closed"
+        }
+      }
     },
     "calendar": {
       "visits": { "name": "Gym visits" }
