@@ -11,14 +11,30 @@ from .const import DOMAIN
 
 @callback
 def async_register(
-    hass: HomeAssistant, register: Any  # type: ignore[type-arg]
+    hass: HomeAssistant,
+    register: Any,  # type: ignore[type-arg]
 ) -> None:
     """Register system health callbacks."""
     register.async_register_info(async_check_api_health)
 
 
+def _entry_is_healthy(hass: HomeAssistant, entry_id: str) -> bool:
+    """Return True when every coordinator of a loaded entry last updated fine."""
+    domain_data = hass.data.get(DOMAIN, {}).get(entry_id)
+    if not domain_data:
+        return False
+    coordinators = [
+        domain_data[key]
+        for key in ("coordinator", "club_coordinator")
+        if domain_data.get(key) is not None
+    ]
+    return bool(coordinators) and all(
+        coordinator.last_update_success for coordinator in coordinators
+    )
+
+
 async def async_check_api_health(hass: HomeAssistant) -> dict[str, Any]:
-    """Report whether the Basic-Fit account(s) are being polled successfully."""
+    """Report whether the Basic-Fit entries are being polled successfully."""
     data: dict[str, Any] = {}
 
     entries = hass.config_entries.async_entries(DOMAIN)
@@ -26,18 +42,12 @@ async def async_check_api_health(hass: HomeAssistant) -> dict[str, Any]:
         data["status"] = "not_configured"
         return data
 
-    healthy = 0
     total = len(entries)
-    for entry in entries:
-        if entry.entry_id not in hass.data.get(DOMAIN, {}):
-            continue
-        coordinator = hass.data[DOMAIN][entry.entry_id].get("coordinator")
-        if coordinator and coordinator.last_update_success:
-            healthy += 1
+    healthy = sum(1 for entry in entries if _entry_is_healthy(hass, entry.entry_id))
 
     data["status"] = "ok" if healthy == total else "error"
-    data["configured_accounts"] = total
-    data["healthy_accounts"] = healthy
+    data["configured_entries"] = total
+    data["healthy_entries"] = healthy
     if healthy < total:
-        data["error"] = f"{total - healthy} of {total} accounts are not responding"
+        data["error"] = f"{total - healthy} of {total} entries are not responding"
     return data

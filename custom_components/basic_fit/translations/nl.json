@@ -1,0 +1,123 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Basic-Fit instellen",
+        "description": "Koppel je Basic-Fit-account, of volg alleen de verwachte drukte van een of meer clubs. Voor clubdrukte is geen account nodig.",
+        "menu_options": {
+          "account": "Basic-Fit-account",
+          "clubs": "Alleen clubdrukte"
+        }
+      },
+      "account": {
+        "title": "Koppel je Basic-Fit-account",
+        "description": "1. Open deze link in je browser en log in bij Basic-Fit:\n\n[Inloggen bij Basic-Fit]({authorize_url})\n\n2. Na het inloggen stuurt je browser je door naar een pagina die niet laadt (een adres dat begint met `com.basicfit.trainingapp:/oauthredirect?...`).\n3. Kopieer dat volledige adres uit de adresbalk van je browser en plak het hieronder.",
+        "data": {
+          "redirect": "Doorstuuradres"
+        },
+        "data_description": {
+          "redirect": "Het volledige adres `com.basicfit.trainingapp:/oauthredirect?code=...` waarnaar je browser je na het inloggen stuurde."
+        }
+      },
+      "clubs": {
+        "title": "Zoek een club",
+        "description": "Vul een plaats, een clubnaam of een postcode in.",
+        "data": {
+          "search": "Zoeken"
+        },
+        "data_description": {
+          "search": "Bijvoorbeeld Utrecht of 3561."
+        }
+      },
+      "clubs_select": {
+        "title": "Kies de clubs die je wilt volgen",
+        "description": "Elke club die je kiest krijgt een eigen apparaat met een sensor voor de verwachte drukte, het drukste en het rustigste uur van vandaag, en een sensor die aangeeft of de club open is.",
+        "data": {
+          "clubs": "Clubs"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Koppel je Basic-Fit-account opnieuw",
+        "description": "Je Basic-Fit-login is verlopen. Log opnieuw in om de toegang te herstellen:\n\n[Inloggen bij Basic-Fit]({authorize_url})\n\nPlak daarna hieronder het volledige adres `com.basicfit.trainingapp:/oauthredirect?...`.",
+        "data": {
+          "redirect": "Doorstuuradres"
+        },
+        "data_description": {
+          "redirect": "Het volledige adres `com.basicfit.trainingapp:/oauthredirect?code=...` waarnaar je browser je na het inloggen stuurde."
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Met dit adres kon niet worden ingelogd. Controleer of je het volledige doorstuuradres hebt geplakt en probeer het opnieuw.",
+      "cannot_connect": "Ingelogd, maar Basic-Fit was niet bereikbaar om je lidmaatschap te lezen. Probeer het opnieuw.",
+      "unknown": "Er ging iets mis. Probeer het opnieuw.",
+      "club_search_failed": "Basic-Fit was niet bereikbaar om clubs te zoeken. Probeer het opnieuw.",
+      "no_clubs_found": "Geen club gevonden voor deze zoekopdracht. Probeer een plaats, een clubnaam of een postcode.",
+      "no_club_selected": "Kies minstens één club."
+    },
+    "abort": {
+      "already_configured": "Dit Basic-Fit-account is al ingesteld.",
+      "unknown_entry": "Het account dat opnieuw gekoppeld moet worden, is niet gevonden.",
+      "reauth_successful": "Basic-Fit is opnieuw gekoppeld.",
+      "wrong_account": "Deze login hoort bij een ander Basic-Fit-account dan het account dat opnieuw gekoppeld wordt. Log in met het oorspronkelijke account.",
+      "clubs_already_configured": "Clubdrukte is al ingesteld. Gebruik de opties daarvan om clubs toe te voegen of te verwijderen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Gevolgde clubs",
+        "description": "Vink een club uit om hem niet meer te volgen. Vul een plaats, een clubnaam of een postcode in om clubs toe te voegen.",
+        "data": {
+          "clubs": "Gevolgde clubs",
+          "search": "Zoek clubs om toe te voegen"
+        }
+      },
+      "add_clubs": {
+        "title": "Clubs toevoegen",
+        "description": "Kies de clubs die je wilt volgen.",
+        "data": {
+          "clubs": "Clubs"
+        }
+      }
+    },
+    "error": {
+      "club_search_failed": "Basic-Fit was niet bereikbaar om clubs te zoeken. Probeer het opnieuw.",
+      "no_clubs_found": "Geen club gevonden voor deze zoekopdracht. Probeer een plaats, een clubnaam of een postcode."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "visits_this_month": { "name": "Bezoeken deze maand" },
+      "visits_this_year": { "name": "Bezoeken dit jaar" },
+      "visits_total": { "name": "Totaal aantal bezoeken" },
+      "last_visit": { "name": "Laatste bezoek" },
+      "visit_streak": { "name": "Bezoekreeks" },
+      "member_since": { "name": "Lid sinds" },
+      "membership_type": { "name": "Type lidmaatschap" },
+      "home_club": { "name": "Thuisclub" },
+      "weight": { "name": "Gewicht" },
+      "body_fat": { "name": "Vetpercentage" },
+      "muscle_mass": { "name": "Spiermassa" },
+      "body_water": { "name": "Lichaamsvocht" },
+      "bone_mass": { "name": "Botmassa" },
+      "badges": { "name": "Badges" },
+      "expected_busyness": { "name": "Verwachte drukte" },
+      "busiest_hour_today": { "name": "Drukste uur vandaag" },
+      "quietest_hour_today": { "name": "Rustigste uur vandaag" }
+    },
+    "binary_sensor": {
+      "has_debt": { "name": "Openstaand saldo" },
+      "open": {
+        "name": "Open",
+        "state": {
+          "on": "Open",
+          "off": "Gesloten"
+        }
+      }
+    },
+    "calendar": {
+      "visits": { "name": "Sportschoolbezoeken" }
+    }
+  }
+}

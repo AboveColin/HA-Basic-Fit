@@ -1,6 +1,6 @@
 """Shared fixtures for the Basic-Fit tests."""
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Generator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -19,8 +19,22 @@ SetupIntegration = Callable[[list], Awaitable[MockConfigEntry]]
 # recorder lists the fixtures in this order:
 #     recorder_mock, enable_custom_integrations, hass
 @pytest.fixture
+def content_client() -> Generator[AsyncMock]:
+    """Replace the public club-data client; by default no club matches."""
+    client = AsyncMock()
+    client.resolve_club.return_value = None
+    client.get_club.return_value = None
+    client.search_clubs.return_value = []
+    with patch(
+        "custom_components.basic_fit.clubs.BasicFitContentClient",
+        return_value=client,
+    ):
+        yield client
+
+
+@pytest.fixture
 def setup_integration(
-    hass: HomeAssistant, enable_custom_integrations: None
+    hass: HomeAssistant, enable_custom_integrations: None, content_client: AsyncMock
 ) -> SetupIntegration:
     """Return a function that sets up the integration with given measurements."""
 

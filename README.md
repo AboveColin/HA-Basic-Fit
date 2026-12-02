@@ -20,6 +20,8 @@ signed in. No scraping, no add-ons, no third-party services.
 - Body measurements from the in-club InBody scale linked to your account:
   weight, body fat, muscle mass, body water and bone mass.
 - A visit streak and a count of the badges you have earned.
+- Expected busyness for the clubs you follow, with or without an account. See
+  [Club busyness](#club-busyness).
 
 ## Entities
 
@@ -41,6 +43,8 @@ signed in. No scraping, no add-ons, no third-party services.
 | Badges | sensor | Unknown, not zero, when the badges endpoint fails |
 | Outstanding balance | binary_sensor | Diagnostic; on when the membership has a debt |
 | Gym visits | calendar | Every check-in as a one-hour event |
+
+Followed clubs add their own entities; see [Club busyness](#club-busyness).
 
 ## Requirements
 
@@ -69,8 +73,8 @@ Basic-Fit's login page runs a bot-protection challenge that Home Assistant
 cannot complete, so you log in once in your own browser and hand back the
 redirect address.
 
-1. Go to **Settings**, **Devices & Services**, **Add Integration**, and search
-   for **Basic-Fit**.
+1. Go to **Settings**, **Devices & Services**, **Add Integration**, search
+   for **Basic-Fit** and choose **Basic-Fit account**.
 2. Open the **Sign in to Basic-Fit** link that appears and log in as usual.
 3. The browser then redirects to an address starting with
    `com.basicfit.trainingapp:/oauthredirect?...`, which will not load. Copy the
@@ -80,6 +84,70 @@ redirect address.
 Home Assistant exchanges that address for a token, stores it, and refreshes it
 in the background. If the login expires you get a **Reconfigure** prompt that
 repeats the same step. Your Basic-Fit password never reaches Home Assistant.
+
+## Club busyness
+
+Basic-Fit publishes a typical weekly busyness profile for each club: one number
+for every hour of every weekday. The integration turns that profile into
+sensors for the clubs you follow.
+
+The profile describes a typical week. It is not a live count of the people in
+the club, and it does not change when the club is busier or quieter than usual.
+The sensor names say "expected" for that reason.
+
+### Without an account
+
+Club busyness reads Basic-Fit's public club data and needs no Basic-Fit
+account. Go to **Settings**, **Devices & Services**, **Add Integration**,
+search for **Basic-Fit** and choose **Club busyness only**. Search for a city,
+a club name or a postcode, then choose one or more clubs from the results.
+
+### With an account
+
+An account entry follows your home club by default, when the home club in your
+membership matches a club in Basic-Fit's club data. If it does not match, the
+entry follows no club until you add one.
+
+### Choosing clubs
+
+Open the integration entry and choose **Configure**. Clear a club to stop
+following it, or enter a city, a club name or a postcode to add clubs. A club
+you stop following is removed together with its device and entities.
+
+### Entities
+
+Each followed club gets its own device with these entities:
+
+| Entity | Platform | Notes |
+| --- | --- | --- |
+| Expected busyness | sensor | This hour's typical value as a percentage of the club's busiest hour of the week |
+| Busiest hour today | sensor | Start of the busiest of today's remaining hours, unknown when none are left |
+| Quietest hour today | sensor | Start of the quietest of today's remaining hours, ignoring hours with a value of 0 |
+| Open | binary_sensor | On while the club's published opening hours include the current time |
+
+The expected busyness sensor has these attributes:
+
+- `typical_value`: the raw profile value for the current hour. Basic-Fit does
+  not document its unit. It may be an average number of check-ins, but that is
+  not verified.
+- `weekly_peak`: the highest raw value in the week, which counts as 100%.
+- `today`: the raw value for every hour of today.
+- `source`: always `typical weekly profile`.
+
+The busiest and quietest hour sensors have an `expected_busyness` attribute
+with the percentage for that hour. The open sensor has `closure_type` and
+`reopen_date` attributes, copied from Basic-Fit's club data.
+
+The club data is fetched every 6 hours. The sensors recompute their state at
+the start of every hour, and the open sensor every minute, without calling
+Basic-Fit.
+
+### Time zone
+
+The profile hours and the opening hours carry no time zone. Every Basic-Fit country (the
+Netherlands, Belgium, France, Spain, Luxembourg and Germany) uses Central
+European Time, so the integration reads both as Home Assistant's local time. If your Home Assistant uses another time zone, the hours are
+shifted by the difference.
 
 ## The library
 

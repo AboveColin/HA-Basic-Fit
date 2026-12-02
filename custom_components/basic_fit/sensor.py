@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from basicfit import ClubBusyness
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -20,8 +21,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import BasicFitDataUpdateCoordinator
+from .clubs import BasicFitClubCoordinator, followed_club_ids
 from .const import DOMAIN
-from .entity import BasicFitEntity
+from .entity import BasicFitClubEntity, BasicFitEntity
 
 
 def _latest_measurement(data: dict) -> Any:
@@ -232,12 +234,23 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the Basic-Fit sensors."""
-    coordinator: BasicFitDataUpdateCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ]["coordinator"]
+    entry_data = hass.data[DOMAIN][config_entry.entry_id]
+    coordinator: BasicFitDataUpdateCoordinator | None = entry_data.get("coordinator")
+    if coordinator is not None:
+        async_add_entities(
+            BasicFitSensor(coordinator, config_entry.entry_id, description)
+            for description in SENSORS
+        )
+
+    club_coordinator: BasicFitClubCoordinator = entry_data["club_coordinator"]
     async_add_entities(
-        BasicFitSensor(coordinator, config_entry.entry_id, description)
-        for description in SENSORS
+        sensor_class(club_coordinator, config_entry.entry_id, club_id)
+        for club_id in followed_club_ids(config_entry)
+        for sensor_class in (
+            ExpectedBusynessSensor,
+            BusiestHourTodaySensor,
+            QuietestHourTodaySensor,
+        )
     )
 
 
@@ -267,3 +280,122 @@ class BasicFitSensor(BasicFitEntity, SensorEntity):
         if self.entity_description.attr_fn is None:
             return None
         return self.entity_description.attr_fn(self.coordinator.data or {})
+
+
+def _hour_start_today(now: datetime, hour: int) -> datetime:
+    """Return the start of the given hour on the day of ``now``."""
+    return now.replace(hour=hour, minute=0, second=0, microsecond=0)
+
+
+class BasicFitClubBusynessSensor(BasicFitClubEntity, SensorEntity):
+    """A sensor derived from a club's typical weekly busyness profile."""
+
+    @property
+    def _busyness(self) -> ClubBusyness | None:
+        """Return the club's busyness profile, or None when it has none."""
+        club = self._club
+        return club.busyness_profile if club is not None else None
+
+
+class ExpectedBusynessSensor(BasicFitClubBusynessSensor):
+    """Expected busyness this hour, as a percentage of the club's weekly peak."""
+
+    _attr_translation_key = "expected_busyness"
+    _attr_icon = "mdi:account-group"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _unrecorded_attributes = frozenset({"today"})
+
+    def __init__(
+        self, coordinator: BasicFitClubCoordinator, entry_id: str, club_id: str
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, entry_id, club_id, "expected_busyness")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the expected busyness for the current hour."""
+        busyness = self._busyness
+        if busyness is None:
+            return None
+        return busyness.relative_at(dt_util.now())
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the raw profile values behind the percentage."""
+        busyness = self._busyness
+        if busyness is None:
+            return None
+        now = dt_util.now()
+        return {
+            "typical_value": busyness.value_at(now),
+            "weekly_peak": busyness.weekly_peak,
+            "today": {
+                f"{hour:02d}:00": value for hour, value in busyness.day(now.weekday())
+            },
+            "source": "typical weekly profile",
+        }
+
+
+class BasicFitClubHourSensor(BasicFitClubBusynessSensor):
+    """The start of one of today's remaining hours, picked from the profile."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def _pick_hour(self, busyness: ClubBusyness, now: datetime) -> int | None:
+        """Return the hour this sensor reports, or None when no hour is left."""
+        raise NotImplementedError
+
+    def _hour_start(self) -> datetime | None:
+        busyness = self._busyness
+        if busyness is None:
+            return None
+        now = dt_util.now()
+        hour = self._pick_hour(busyness, now)
+        return _hour_start_today(now, hour) if hour is not None else None
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the start of the picked hour today."""
+        return self._hour_start()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the expected busyness at the picked hour."""
+        hour_start = self._hour_start()
+        busyness = self._busyness
+        if hour_start is None or busyness is None:
+            return None
+        return {"expected_busyness": busyness.relative_at(hour_start)}
+
+
+class BusiestHourTodaySensor(BasicFitClubHourSensor):
+    """The busiest of today's remaining hours."""
+
+    _attr_translation_key = "busiest_hour_today"
+    _attr_icon = "mdi:account-multiple-plus"
+
+    def __init__(
+        self, coordinator: BasicFitClubCoordinator, entry_id: str, club_id: str
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, entry_id, club_id, "busiest_hour_today")
+
+    def _pick_hour(self, busyness: ClubBusyness, now: datetime) -> int | None:
+        return busyness.busiest_hour(now)
+
+
+class QuietestHourTodaySensor(BasicFitClubHourSensor):
+    """The quietest of today's remaining hours with a non-zero value."""
+
+    _attr_translation_key = "quietest_hour_today"
+    _attr_icon = "mdi:account-outline"
+
+    def __init__(
+        self, coordinator: BasicFitClubCoordinator, entry_id: str, club_id: str
+    ) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, entry_id, club_id, "quietest_hour_today")
+
+    def _pick_hour(self, busyness: ClubBusyness, now: datetime) -> int | None:
+        return busyness.quietest_hour(now)

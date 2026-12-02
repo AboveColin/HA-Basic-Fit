@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -22,20 +23,34 @@ except ImportError as err:  # pragma: no cover - handled by manifest requirement
     _LOGGER.error("Failed to import the basicfit package: %s", err)
     raise
 
+from .clubs import (
+    BasicFitClubCoordinator,
+    async_resolve_home_club,
+    content_client,
+    followed_club_ids,
+    is_club_only_entry,
+    is_unfollowed_club_device,
+    remove_unfollowed_club_devices,
+)
 from .const import (
     CONF_ACCESS_EXPIRES_AT,
     CONF_ACCESS_TOKEN,
     CONF_CLIENT_ID,
+    CONF_CLUBS,
     CONF_OBTAINED_AT,
     CONF_REDIRECT_URI,
     CONF_REFRESH_TOKEN,
     DOMAIN,
 )
 
-PLATFORMS = [
+ACCOUNT_PLATFORMS = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
     Platform.CALENDAR,
+]
+CLUB_ONLY_PLATFORMS = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
 ]
 
 SCAN_INTERVAL = timedelta(minutes=30)
@@ -129,8 +144,41 @@ def _visit_stats(visits: list) -> dict:
     }
 
 
+def platforms_for(entry: ConfigEntry) -> list[Platform]:
+    """Return the platforms an entry sets up; a club-only entry has no calendar."""
+    return CLUB_ONLY_PLATFORMS if is_club_only_entry(entry) else ACCOUNT_PLATFORMS
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Basic-Fit from a config entry."""
+    entry_data: dict = {}
+    if not is_club_only_entry(entry):
+        entry_data = await _async_setup_account(hass, entry)
+        if CONF_CLUBS not in entry.options:
+            await _async_follow_home_club(hass, entry, entry_data["coordinator"])
+
+    club_coordinator = BasicFitClubCoordinator(
+        hass, content_client(hass), followed_club_ids(entry)
+    )
+    if is_club_only_entry(entry):
+        await club_coordinator.async_config_entry_first_refresh()
+    else:
+        # A failing club lookup must not keep the account sensors from loading.
+        await club_coordinator.async_refresh()
+    entry_data["club_coordinator"] = club_coordinator
+
+    remove_unfollowed_club_devices(hass, entry)
+
+    hass.data.setdefault(DOMAIN, {})
+    hass.data[DOMAIN][entry.entry_id] = entry_data
+
+    entry.async_on_unload(entry.add_update_listener(_async_reload_on_club_change))
+    await hass.config_entries.async_forward_entry_setups(entry, platforms_for(entry))
+    return True
+
+
+async def _async_setup_account(hass: HomeAssistant, entry: ConfigEntry) -> dict:
+    """Create the account client and load the membership data."""
     session = async_get_clientsession(hass)
 
     def save_tokens(tokens: TokenSet) -> None:
@@ -162,18 +210,56 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except UpdateFailed as err:
         raise ConfigEntryNotReady(str(err)) from err
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = {
-        "client": client,
-        "coordinator": coordinator,
-    }
+    return {"client": client, "coordinator": coordinator}
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    return True
+
+async def _async_follow_home_club(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    coordinator: BasicFitDataUpdateCoordinator,
+) -> None:
+    """Follow the member's home club when the user has not chosen clubs yet.
+
+    The clubs option is only written when the home club resolves, so a later
+    setup tries again; an empty list written by the user is left alone.
+    """
+    member = (coordinator.data or {}).get("member")
+    if member is None:
+        return
+    try:
+        home_club = await async_resolve_home_club(hass, member)
+    except BasicFitError as err:
+        _LOGGER.debug("Could not look up the Basic-Fit home club: %s", err)
+        return
+    if home_club is None:
+        _LOGGER.debug("The member's home club does not match a Basic-Fit club")
+        return
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_CLUBS: [home_club.club_id]}
+    )
+
+
+async def _async_reload_on_club_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the entry when its followed clubs change.
+
+    Token rotation also updates the entry; that must not reload it.
+    """
+    club_coordinator = hass.data[DOMAIN][entry.entry_id]["club_coordinator"]
+    if club_coordinator.club_ids != followed_club_ids(entry):
+        await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+    if unload_ok := await hass.config_entries.async_unload_platforms(
+        entry, platforms_for(entry)
+    ):
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: ConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow deleting a club device the entry no longer follows."""
+    return is_unfollowed_club_device(entry, device)
