@@ -178,22 +178,27 @@ async def test_club_sensor_values(
     assert busyness.attributes["typical_value"] == 40
     assert busyness.attributes["weekly_peak"] == 80
     assert busyness.attributes["today"]["18:00"] == 80
+    assert busyness.attributes["week"]["wednesday"] == busyness.attributes["today"]
+    assert busyness.attributes["week"]["monday"] == {}
     assert busyness.attributes["source"] == "typical weekly profile"
+    # Open 06:00-22:00 on Wednesday; no opening hours on the other days.
+    assert busyness.attributes["closed_hours"]["wednesday"] == [
+        "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "22:00", "23:00"
+    ]  # fmt: skip
+    assert len(busyness.attributes["closed_hours"]["monday"]) == 24
 
     busiest = hass.states.get(
         _entity_id(hass, "sensor", f"{prefix}_busiest_hour_today")
     )
+    assert busiest.state == "18:00"
     expected_busiest = dt_util.now().replace(hour=18, minute=0, second=0, microsecond=0)
-    assert dt_util.parse_datetime(busiest.state) == expected_busiest
+    assert dt_util.parse_datetime(busiest.attributes["starts_at"]) == expected_busiest
     assert busiest.attributes["expected_busyness"] == 100.0
 
     quietest = hass.states.get(
         _entity_id(hass, "sensor", f"{prefix}_quietest_hour_today")
     )
-    expected_quietest = dt_util.now().replace(
-        hour=12, minute=0, second=0, microsecond=0
-    )
-    assert dt_util.parse_datetime(quietest.state) == expected_quietest
+    assert quietest.state == "12:00"
     assert quietest.attributes["expected_busyness"] == 6.2
 
     is_open = hass.states.get(_entity_id(hass, "binary_sensor", f"{prefix}_open"))
@@ -265,6 +270,46 @@ async def test_options_flow_removes_and_adds_clubs(
     )
     assert _club_device(hass, entry.entry_id, "CLUB-B")
     assert _entity_id(hass, "sensor", f"{entry.entry_id}_club_CLUB-B_expected_busyness")
+
+
+async def test_adding_a_club_keeps_the_other_clubs_available(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    known_clubs: AsyncMock,
+) -> None:
+    """A change of clubs does not reload the entry, so no entity blinks."""
+    entry = await _setup_club_only_entry(hass, ["CLUB-A"])
+    utrecht_id = _entity_id(
+        hass, "sensor", f"{entry.entry_id}_club_CLUB-A_expected_busyness"
+    )
+    utrecht_states: list[str] = []
+
+    def record_utrecht_state(event) -> None:
+        if event.data["entity_id"] == utrecht_id and event.data["new_state"]:
+            utrecht_states.append(event.data["new_state"].state)
+
+    hass.bus.async_listen("state_changed", record_utrecht_state)
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_CLUBS: ["CLUB-A", "CLUB-B"]}
+    )
+    await hass.async_block_till_done()
+
+    assert "unavailable" not in utrecht_states
+    amsterdam_id = _entity_id(
+        hass, "sensor", f"{entry.entry_id}_club_CLUB-B_expected_busyness"
+    )
+    assert hass.states.get(amsterdam_id) is not None
+
+    # Following a club again after dropping it adds its entities back.
+    hass.config_entries.async_update_entry(entry, options={CONF_CLUBS: ["CLUB-A"]})
+    await hass.async_block_till_done()
+    assert hass.states.get(amsterdam_id) is None
+    hass.config_entries.async_update_entry(
+        entry, options={CONF_CLUBS: ["CLUB-A", "CLUB-B"]}
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(amsterdam_id) is not None
+    assert "unavailable" not in utrecht_states
 
 
 async def test_account_entry_follows_home_club(

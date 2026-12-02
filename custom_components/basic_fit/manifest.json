@@ -1,6 +1,10 @@
 {
   "domain": "basic_fit",
   "name": "Basic-Fit",
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
   "codeowners": [
     "@abovecolin"
   ],

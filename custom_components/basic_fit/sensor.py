@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from basicfit import ClubBusyness
+from basicfit import Club, ClubBusyness
+from basicfit.models import WEEKDAY_NAMES
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -21,9 +22,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import BasicFitDataUpdateCoordinator
-from .clubs import BasicFitClubCoordinator, followed_club_ids
+from .clubs import BasicFitClubCoordinator
 from .const import DOMAIN
-from .entity import BasicFitClubEntity, BasicFitEntity
+from .entity import BasicFitClubEntity, BasicFitEntity, async_add_club_entities
 
 
 def _latest_measurement(data: dict) -> Any:
@@ -243,14 +244,18 @@ async def async_setup_entry(
         )
 
     club_coordinator: BasicFitClubCoordinator = entry_data["club_coordinator"]
-    async_add_entities(
-        sensor_class(club_coordinator, config_entry.entry_id, club_id)
-        for club_id in followed_club_ids(config_entry)
-        for sensor_class in (
-            ExpectedBusynessSensor,
-            BusiestHourTodaySensor,
-            QuietestHourTodaySensor,
-        )
+    async_add_club_entities(
+        config_entry,
+        club_coordinator,
+        async_add_entities,
+        lambda club_id: (
+            sensor_class(club_coordinator, config_entry.entry_id, club_id)
+            for sensor_class in (
+                ExpectedBusynessSensor,
+                BusiestHourTodaySensor,
+                QuietestHourTodaySensor,
+            )
+        ),
     )
 
 
@@ -287,6 +292,45 @@ def _hour_start_today(now: datetime, hour: int) -> datetime:
     return now.replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
+def _hour_label(hour: int) -> str:
+    """Return the "HH:00" label used as a key in the hourly attributes."""
+    return f"{hour:02d}:00"
+
+
+def _hourly_values(busyness: ClubBusyness, weekday: int) -> dict[str, int]:
+    """Return one weekday's profile as {"HH:00": value}."""
+    return {_hour_label(hour): value for hour, value in busyness.day(weekday)}
+
+
+def _is_open_during_hour(club: Club, hour_start: datetime) -> bool | None:
+    """Return True when the club is open at any time in the hour."""
+    first_minute = club.is_open_at(hour_start)
+    last_minute = club.is_open_at(hour_start.replace(minute=59))
+    if first_minute is None or last_minute is None:
+        return None
+    return first_minute or last_minute
+
+
+def _closed_hours_this_week(club: Club, now: datetime) -> dict[str, list[str]]:
+    """Return the hours each weekday that the club is closed all hour long.
+
+    The result is empty when Basic-Fit publishes no opening hours.
+    """
+    monday = _hour_start_today(now, 0) - timedelta(days=now.weekday())
+    closed_hours: dict[str, list[str]] = {}
+    for weekday, day_name in enumerate(WEEKDAY_NAMES):
+        day_start = monday + timedelta(days=weekday)
+        closed_on_day: list[str] = []
+        for hour in range(24):
+            is_open = _is_open_during_hour(club, day_start.replace(hour=hour))
+            if is_open is None:
+                return {}
+            if not is_open:
+                closed_on_day.append(_hour_label(hour))
+        closed_hours[day_name] = closed_on_day
+    return closed_hours
+
+
 class BasicFitClubBusynessSensor(BasicFitClubEntity, SensorEntity):
     """A sensor derived from a club's typical weekly busyness profile."""
 
@@ -304,7 +348,9 @@ class ExpectedBusynessSensor(BasicFitClubBusynessSensor):
     _attr_icon = "mdi:account-group"
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _unrecorded_attributes = frozenset({"today"})
+    # The hourly tables are for dashboards; recording them every hour would
+    # store the same week again and again.
+    _unrecorded_attributes = frozenset({"today", "week", "closed_hours"})
 
     def __init__(
         self, coordinator: BasicFitClubCoordinator, entry_id: str, club_id: str
@@ -323,24 +369,31 @@ class ExpectedBusynessSensor(BasicFitClubBusynessSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the raw profile values behind the percentage."""
+        club = self._club
         busyness = self._busyness
-        if busyness is None:
+        if club is None or busyness is None:
             return None
         now = dt_util.now()
         return {
             "typical_value": busyness.value_at(now),
             "weekly_peak": busyness.weekly_peak,
-            "today": {
-                f"{hour:02d}:00": value for hour, value in busyness.day(now.weekday())
+            "today": _hourly_values(busyness, now.weekday()),
+            "week": {
+                day_name: _hourly_values(busyness, weekday)
+                for weekday, day_name in enumerate(WEEKDAY_NAMES)
             },
+            "closed_hours": _closed_hours_this_week(club, now),
             "source": "typical weekly profile",
         }
 
 
 class BasicFitClubHourSensor(BasicFitClubBusynessSensor):
-    """The start of one of today's remaining hours, picked from the profile."""
+    """One of today's remaining hours, picked from the profile, as "HH:00".
 
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    The state is a clock time rather than a timestamp, because Home Assistant
+    shows a timestamp as "in 10 hours". The ``starts_at`` attribute holds the
+    timestamp for automations.
+    """
 
     def _pick_hour(self, busyness: ClubBusyness, now: datetime) -> int | None:
         """Return the hour this sensor reports, or None when no hour is left."""
@@ -355,18 +408,22 @@ class BasicFitClubHourSensor(BasicFitClubBusynessSensor):
         return _hour_start_today(now, hour) if hour is not None else None
 
     @property
-    def native_value(self) -> datetime | None:
-        """Return the start of the picked hour today."""
-        return self._hour_start()
+    def native_value(self) -> str | None:
+        """Return the picked hour today as "HH:00"."""
+        hour_start = self._hour_start()
+        return _hour_label(hour_start.hour) if hour_start is not None else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the expected busyness at the picked hour."""
+        """Return when the picked hour starts and its expected busyness."""
         hour_start = self._hour_start()
         busyness = self._busyness
         if hour_start is None or busyness is None:
             return None
-        return {"expected_busyness": busyness.relative_at(hour_start)}
+        return {
+            "starts_at": hour_start.isoformat(),
+            "expected_busyness": busyness.relative_at(hour_start),
+        }
 
 
 class BusiestHourTodaySensor(BasicFitClubHourSensor):

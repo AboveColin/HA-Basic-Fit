@@ -87,10 +87,16 @@ def is_unfollowed_club_device(entry: ConfigEntry, device: dr.DeviceEntry) -> boo
 
 
 def remove_unfollowed_club_devices(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Detach club devices that the entry no longer follows, with their entities."""
+    """Remove club devices that the entry no longer follows, with their entities."""
     device_registry = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id):
-        if is_unfollowed_club_device(entry, device):
+        if not is_unfollowed_club_device(entry, device):
+            continue
+        if device.config_entries == {entry.entry_id}:
+            device_registry.async_remove_device(device.id)
+        else:
+            # Older Home Assistant versions let a device belong to several
+            # entries; then only this entry lets go of it.
             device_registry.async_update_device(
                 device.id, remove_config_entry_id=entry.entry_id
             )

@@ -112,7 +112,8 @@ entry follows no club until you add one.
 
 Open the integration entry and choose **Configure**. Clear a club to stop
 following it, or enter a city, a club name or a postcode to add clubs. A club
-you stop following is removed together with its device and entities.
+you stop following is removed together with its device and entities. The
+entities of the other clubs stay available during the change.
 
 ### Entities
 
@@ -121,8 +122,8 @@ Each followed club gets its own device with these entities:
 | Entity | Platform | Notes |
 | --- | --- | --- |
 | Expected busyness | sensor | This hour's typical value as a percentage of the club's busiest hour of the week |
-| Busiest hour today | sensor | Start of the busiest of today's remaining hours, unknown when none are left |
-| Quietest hour today | sensor | Start of the quietest of today's remaining hours, ignoring hours with a value of 0 |
+| Busiest hour today | sensor | The busiest of today's remaining hours, such as `18:00`; unknown when none are left |
+| Quietest hour today | sensor | The quietest of today's remaining hours, ignoring hours with a value of 0 |
 | Open | binary_sensor | On while the club's published opening hours include the current time |
 
 The expected busyness sensor has these attributes:
@@ -131,16 +132,67 @@ The expected busyness sensor has these attributes:
   not document its unit. It may be an average number of check-ins, but that is
   not verified.
 - `weekly_peak`: the highest raw value in the week, which counts as 100%.
-- `today`: the raw value for every hour of today.
+- `today`: the raw value for every hour of today, keyed `"00:00"` to `"23:00"`.
+- `week`: the same for every weekday, keyed `monday` to `sunday`.
+- `closed_hours`: for every weekday, the hours the club is closed all hour
+  long by its published opening hours. Empty when Basic-Fit publishes none.
 - `source`: always `typical weekly profile`.
 
-The busiest and quietest hour sensors have an `expected_busyness` attribute
-with the percentage for that hour. The open sensor has `closure_type` and
+`today`, `week` and `closed_hours` are not written to the recorder.
+
+The busiest and quietest hour sensors show the hour as `HH:00`. Their
+`starts_at` attribute holds the start of that hour as a timestamp, for
+automations, and `expected_busyness` holds the percentage for that hour. The open sensor has `closure_type` and
 `reopen_date` attributes, copied from Basic-Fit's club data.
 
 The club data is fetched every 6 hours. The sensors recompute their state at
 the start of every hour, and the open sensor every minute, without calling
 Basic-Fit.
+
+### Busyness card
+
+The integration ships a dashboard card that shows the expected busyness for
+every hour of a day as bars. It highlights the current hour, greys out the
+hours the club is closed, and has a button for each weekday. Hover over or tap
+a bar to see its percentage. The card loads with the integration; there is
+nothing to install.
+
+Edit a dashboard, choose **Add card** and search for **Basic-Fit club
+busyness**, or add it in YAML:
+
+```yaml
+type: custom:basic-fit-busyness-card
+entity: sensor.basic_fit_your_club_expected_busyness
+```
+
+`entity` must be a club's expected busyness sensor. `title` is optional and
+replaces the club name.
+
+### Markdown card
+
+A built-in Markdown card can show today's hours as a table, for example on a
+dashboard that should only use built-in cards. Replace the sensor in the first
+line:
+
+```jinja
+{%- set sensor = 'sensor.basic_fit_your_club_expected_busyness' %}
+{%- set peak = state_attr(sensor, 'weekly_peak') %}
+{%- set day = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'][now().weekday()] %}
+{%- set closed = (state_attr(sensor, 'closed_hours') or {}).get(day, []) %}
+| Hour | Expected | |
+| :-- | :-- | --: |
+{%- for hour, value in state_attr(sensor, 'today').items() %}
+{%- set percent = (value / peak * 100) | round | int %}
+{%- set bar = 'closed' if hour in closed else '█' * (percent // 5) %}
+{%- if hour[:2] | int == now().hour %}
+| **{{ hour }}** | **{{ bar }}** | **{{ percent }}%** |
+{%- else %}
+| {{ hour }} | {{ bar }} | {{ percent }}% |
+{%- endif %}
+{%- endfor %}
+```
+
+The current hour is shown in bold.
 
 ### Time zone
 

@@ -15,9 +15,9 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import BasicFitDataUpdateCoordinator
-from .clubs import BasicFitClubCoordinator, followed_club_ids
+from .clubs import BasicFitClubCoordinator
 from .const import DOMAIN
-from .entity import BasicFitClubEntity, BasicFitEntity
+from .entity import BasicFitClubEntity, BasicFitEntity, async_add_club_entities
 
 
 async def async_setup_entry(
@@ -34,9 +34,13 @@ async def async_setup_entry(
         )
 
     club_coordinator: BasicFitClubCoordinator = entry_data["club_coordinator"]
-    async_add_entities(
-        ClubOpenBinarySensor(club_coordinator, config_entry.entry_id, club_id)
-        for club_id in followed_club_ids(config_entry)
+    async_add_club_entities(
+        config_entry,
+        club_coordinator,
+        async_add_entities,
+        lambda club_id: [
+            ClubOpenBinarySensor(club_coordinator, config_entry.entry_id, club_id)
+        ],
     )
 
 

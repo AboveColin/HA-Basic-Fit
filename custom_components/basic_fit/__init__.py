@@ -9,8 +9,10 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -23,6 +25,7 @@ except ImportError as err:  # pragma: no cover - handled by manifest requirement
     _LOGGER.error("Failed to import the basicfit package: %s", err)
     raise
 
+from .busyness_card import async_register_busyness_card
 from .clubs import (
     BasicFitClubCoordinator,
     async_resolve_home_club,
@@ -54,6 +57,14 @@ CLUB_ONLY_PLATFORMS = [
 ]
 
 SCAN_INTERVAL = timedelta(minutes=30)
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Serve the club busyness dashboard card."""
+    await async_register_busyness_card(hass)
+    return True
 
 
 def tokens_from_entry(entry: ConfigEntry) -> TokenSet:
@@ -172,7 +183,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = entry_data
 
-    entry.async_on_unload(entry.add_update_listener(_async_reload_on_club_change))
+    entry.async_on_unload(entry.add_update_listener(_async_apply_club_change))
     await hass.config_entries.async_forward_entry_setups(entry, platforms_for(entry))
     return True
 
@@ -239,14 +250,23 @@ async def _async_follow_home_club(
     )
 
 
-async def _async_reload_on_club_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when its followed clubs change.
+async def _async_apply_club_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Follow the clubs in the entry's options without reloading the entry.
 
-    Token rotation also updates the entry; that must not reload it.
+    A reload would make every entity of the entry unavailable for a moment.
+    Instead the devices of dropped clubs are removed, and the platforms add
+    entities for new clubs when the coordinator has fetched them. Token
+    rotation also updates the entry; it leaves the clubs unchanged.
     """
-    club_coordinator = hass.data[DOMAIN][entry.entry_id]["club_coordinator"]
-    if club_coordinator.club_ids != followed_club_ids(entry):
-        await hass.config_entries.async_reload(entry.entry_id)
+    club_coordinator: BasicFitClubCoordinator = hass.data[DOMAIN][entry.entry_id][
+        "club_coordinator"
+    ]
+    club_ids = followed_club_ids(entry)
+    if club_coordinator.club_ids == club_ids:
+        return
+    club_coordinator.club_ids = club_ids
+    remove_unfollowed_club_devices(hass, entry)
+    await club_coordinator.async_refresh()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from datetime import datetime
 
 from basicfit import Club
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -112,3 +116,37 @@ class BasicFitClubEntity(CoordinatorEntity[BasicFitClubCoordinator]):
     def _async_recompute_state(self, now: datetime) -> None:
         """Write the state for the current time."""
         self.async_write_ha_state()
+
+
+@callback
+def async_add_club_entities(
+    entry: ConfigEntry,
+    coordinator: BasicFitClubCoordinator,
+    async_add_entities: AddEntitiesCallback,
+    entities_for_club: Callable[[str], Iterable[Entity]],
+) -> None:
+    """Add entities for every followed club, now and whenever a club is added.
+
+    A change of the followed clubs updates the coordinator instead of reloading
+    the entry, so the entities of the other clubs stay available.
+    """
+    clubs_with_entities: set[str] = set()
+
+    @callback
+    def add_entities_for_new_clubs() -> None:
+        # A club that is no longer followed lost its entities with its device.
+        clubs_with_entities.intersection_update(coordinator.club_ids)
+        new_club_ids = [
+            club_id
+            for club_id in coordinator.club_ids
+            if club_id not in clubs_with_entities
+        ]
+        if not new_club_ids:
+            return
+        clubs_with_entities.update(new_club_ids)
+        async_add_entities(
+            entity for club_id in new_club_ids for entity in entities_for_club(club_id)
+        )
+
+    add_entities_for_new_clubs()
+    entry.async_on_unload(coordinator.async_add_listener(add_entities_for_new_clubs))
