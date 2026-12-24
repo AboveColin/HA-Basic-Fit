@@ -123,7 +123,7 @@ Each followed club gets its own device with these entities:
 | --- | --- | --- |
 | Expected busyness | sensor | This hour's typical value as a percentage of the club's busiest hour of the week |
 | Busiest hour today | sensor | The busiest of today's remaining hours, such as `18:00`; unknown when none are left |
-| Quietest hour today | sensor | The quietest of today's remaining hours, ignoring hours with a value of 0 |
+| Quietest hour today | sensor | The quietest of today's remaining hours that the club is open, ignoring hours with a value of 0 |
 | Open | binary_sensor | On while the club's published opening hours include the current time |
 
 The expected busyness sensor has these attributes:
