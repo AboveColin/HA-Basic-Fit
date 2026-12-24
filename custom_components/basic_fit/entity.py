@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import BasicFitDataUpdateCoordinator
 from .clubs import BasicFitClubCoordinator, club_device_identifier
 from .const import DOMAIN, MANUFACTURER
+from .invoices import BasicFitInvoiceCoordinator
 
 
 class BasicFitEntity(CoordinatorEntity[BasicFitDataUpdateCoordinator]):
@@ -53,6 +54,30 @@ class BasicFitEntity(CoordinatorEntity[BasicFitDataUpdateCoordinator]):
     def available(self) -> bool:
         """Return if the entity is available."""
         return self.coordinator.last_update_success
+
+
+class BasicFitInvoiceEntity(CoordinatorEntity[BasicFitInvoiceCoordinator]):
+    """Base entity for the invoices, on the membership device."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self, coordinator: BasicFitInvoiceCoordinator, entry_id: str, key: str
+    ) -> None:
+        """Initialize the entity."""
+        super().__init__(coordinator)
+        self._entry_id = entry_id
+        self._attr_unique_id = f"{entry_id}_{key}"
+        # BasicFitEntity describes this device.
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry_id)})
+
+    @property
+    def available(self) -> bool:
+        """Return True once the invoices were fetched.
+
+        An invoice does not change, so a later failed update keeps the list.
+        """
+        return self.coordinator.data is not None
 
 
 class BasicFitClubEntity(CoordinatorEntity[BasicFitClubCoordinator]):

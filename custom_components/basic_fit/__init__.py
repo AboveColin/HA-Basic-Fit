@@ -25,7 +25,6 @@ except ImportError as err:  # pragma: no cover - handled by manifest requirement
     _LOGGER.error("Failed to import the basicfit package: %s", err)
     raise
 
-from .busyness_card import async_register_busyness_card
 from .clubs import (
     BasicFitClubCoordinator,
     async_resolve_home_club,
@@ -45,6 +44,8 @@ from .const import (
     CONF_REFRESH_TOKEN,
     DOMAIN,
 )
+from .dashboard_cards import async_register_dashboard_cards
+from .invoices import BasicFitInvoiceCoordinator, BasicFitInvoicePdfView
 
 ACCOUNT_PLATFORMS = [
     Platform.SENSOR,
@@ -62,8 +63,10 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Serve the club busyness dashboard card."""
-    await async_register_busyness_card(hass)
+    """Serve the dashboard cards and the invoice PDFs."""
+    await async_register_dashboard_cards(hass)
+    if hass.http is not None:
+        hass.http.register_view(BasicFitInvoicePdfView)
     return True
 
 
@@ -221,7 +224,15 @@ async def _async_setup_account(hass: HomeAssistant, entry: ConfigEntry) -> dict:
     except UpdateFailed as err:
         raise ConfigEntryNotReady(str(err)) from err
 
-    return {"client": client, "coordinator": coordinator}
+    invoice_coordinator = BasicFitInvoiceCoordinator(hass, client)
+    # A failing invoice list must not keep the account sensors from loading.
+    await invoice_coordinator.async_refresh()
+
+    return {
+        "client": client,
+        "coordinator": coordinator,
+        "invoice_coordinator": invoice_coordinator,
+    }
 
 
 async def _async_follow_home_club(
