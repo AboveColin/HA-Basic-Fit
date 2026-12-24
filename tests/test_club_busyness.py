@@ -241,6 +241,33 @@ async def test_club_sensors_follow_the_clock(
     assert quietest.state == "unknown"
 
 
+@pytest.mark.parametrize(
+    ("has_opening_hours", "expected"), [(True, "12:00"), (False, "22:00")]
+)
+async def test_the_quietest_hour_is_one_that_the_club_is_open(
+    hass: HomeAssistant,
+    enable_custom_integrations: None,
+    known_clubs: AsyncMock,
+    amsterdam_time: None,
+    has_opening_hours: bool,
+    expected: str,
+) -> None:
+    """A low value after closing time (22:00) is not an hour to train."""
+    club = _club("CLUB-A", "Basic-Fit Utrecht Test", "Utrecht")
+    assert club.busyness is not None
+    club.busyness["wednesday"]["22"] = 1
+    if not has_opening_hours:
+        club.hours = None
+    known_clubs.get_club.side_effect = None
+    known_clubs.get_club.return_value = club
+
+    entry = await _setup_club_only_entry(hass, ["CLUB-A"])
+    entity_id = _entity_id(
+        hass, "sensor", f"{entry.entry_id}_club_CLUB-A_quietest_hour_today"
+    )
+    assert hass.states.get(entity_id).state == expected
+
+
 async def test_options_flow_removes_and_adds_clubs(
     hass: HomeAssistant,
     enable_custom_integrations: None,

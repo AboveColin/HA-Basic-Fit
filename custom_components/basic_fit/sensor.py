@@ -443,7 +443,10 @@ class BusiestHourTodaySensor(BasicFitClubHourSensor):
 
 
 class QuietestHourTodaySensor(BasicFitClubHourSensor):
-    """The quietest of today's remaining hours with a non-zero value."""
+    """The quietest of today's remaining hours that the club is open.
+
+    The profile often has low values just before opening or after closing.
+    """
 
     _attr_translation_key = "quietest_hour_today"
     _attr_icon = "mdi:account-outline"
@@ -455,4 +458,15 @@ class QuietestHourTodaySensor(BasicFitClubHourSensor):
         super().__init__(coordinator, entry_id, club_id, "quietest_hour_today")
 
     def _pick_hour(self, busyness: ClubBusyness, now: datetime) -> int | None:
-        return busyness.quietest_hour(now)
+        club = self._club
+        if club is None:
+            return None
+        remaining_values = {
+            hour: value
+            for hour, value in busyness.day(now.weekday())
+            if hour >= now.hour
+            and value > 0
+            # None means that Basic-Fit publishes no opening hours.
+            and _is_open_during_hour(club, _hour_start_today(now, hour)) is not False
+        }
+        return min(remaining_values, key=remaining_values.__getitem__, default=None)
