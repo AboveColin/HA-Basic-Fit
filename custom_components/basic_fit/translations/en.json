@@ -102,6 +102,8 @@
       "body_water": { "name": "Body water" },
       "bone_mass": { "name": "Bone mass" },
       "badges": { "name": "Badges" },
+      "latest_invoice": { "name": "Latest invoice" },
+      "latest_invoice_date": { "name": "Latest invoice date" },
       "expected_busyness": { "name": "Expected busyness" },
       "busiest_hour_today": { "name": "Busiest hour today" },
       "quietest_hour_today": { "name": "Quietest hour today" }

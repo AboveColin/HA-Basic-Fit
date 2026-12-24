@@ -66,6 +66,14 @@ async def async_get_config_entry_diagnostics(
             }
         data["coordinator"] = info
 
+    invoice_coordinator = domain_data.get("invoice_coordinator")
+    if invoice_coordinator:
+        data["invoice_coordinator"] = {
+            "last_update_success": invoice_coordinator.last_update_success,
+            "update_interval": str(invoice_coordinator.update_interval),
+            "invoices_count": len(invoice_coordinator.data or []),
+        }
+
     club_coordinator = domain_data.get("club_coordinator")
     if club_coordinator:
         loaded_clubs = club_coordinator.data or {}

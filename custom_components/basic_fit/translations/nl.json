@@ -102,6 +102,8 @@
       "body_water": { "name": "Lichaamsvocht" },
       "bone_mass": { "name": "Botmassa" },
       "badges": { "name": "Badges" },
+      "latest_invoice": { "name": "Laatste factuur" },
+      "latest_invoice_date": { "name": "Datum laatste factuur" },
       "expected_busyness": { "name": "Verwachte drukte" },
       "busiest_hour_today": { "name": "Drukste uur vandaag" },
       "quietest_hour_today": { "name": "Rustigste uur vandaag" }

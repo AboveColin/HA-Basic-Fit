@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
-from basicfit import Club, ClubBusyness
+from basicfit import Club, ClubBusyness, Invoice
 from basicfit.models import WEEKDAY_NAMES
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -24,7 +24,13 @@ from homeassistant.util import dt as dt_util
 from . import BasicFitDataUpdateCoordinator
 from .clubs import BasicFitClubCoordinator
 from .const import DOMAIN
-from .entity import BasicFitClubEntity, BasicFitEntity, async_add_club_entities
+from .entity import (
+    BasicFitClubEntity,
+    BasicFitEntity,
+    BasicFitInvoiceEntity,
+    async_add_club_entities,
+)
+from .invoices import BasicFitInvoiceCoordinator, invoice_pdf_path
 
 
 def _latest_measurement(data: dict) -> Any:
@@ -238,9 +244,18 @@ async def async_setup_entry(
     entry_data = hass.data[DOMAIN][config_entry.entry_id]
     coordinator: BasicFitDataUpdateCoordinator | None = entry_data.get("coordinator")
     if coordinator is not None:
+        invoice_coordinator: BasicFitInvoiceCoordinator = entry_data[
+            "invoice_coordinator"
+        ]
         async_add_entities(
-            BasicFitSensor(coordinator, config_entry.entry_id, description)
-            for description in SENSORS
+            [
+                *(
+                    BasicFitSensor(coordinator, config_entry.entry_id, description)
+                    for description in SENSORS
+                ),
+                LatestInvoiceSensor(invoice_coordinator, config_entry.entry_id),
+                LatestInvoiceDateSensor(invoice_coordinator, config_entry.entry_id),
+            ]
         )
 
     club_coordinator: BasicFitClubCoordinator = entry_data["club_coordinator"]
@@ -285,6 +300,72 @@ class BasicFitSensor(BasicFitEntity, SensorEntity):
         if self.entity_description.attr_fn is None:
             return None
         return self.entity_description.attr_fn(self.coordinator.data or {})
+
+
+class BasicFitInvoiceSensor(BasicFitInvoiceEntity, SensorEntity):
+    """A sensor about the most recent invoice."""
+
+    @property
+    def _latest_invoice(self) -> Invoice | None:
+        invoices = self.coordinator.data
+        return invoices[0] if invoices else None
+
+
+class LatestInvoiceSensor(BasicFitInvoiceSensor):
+    """The amount of the most recent invoice, with every invoice as attribute."""
+
+    _attr_translation_key = "latest_invoice"
+    _attr_icon = "mdi:file-document-outline"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    # Every Basic-Fit country uses the euro.
+    _attr_native_unit_of_measurement = "EUR"
+    _unrecorded_attributes = frozenset({"invoices"})
+
+    def __init__(self, coordinator: BasicFitInvoiceCoordinator, entry_id: str) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, entry_id, "latest_invoice")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return what the member is charged."""
+        invoice = self._latest_invoice
+        return invoice.amount if invoice else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return every invoice, most recent first, for the invoices card."""
+        return {
+            "invoices": [
+                {
+                    "date": invoice.date.isoformat(),
+                    "amount": invoice.amount,
+                    "description": invoice.description,
+                    "pdf_path": invoice_pdf_path(self._entry_id, invoice),
+                }
+                for invoice in self.coordinator.data or []
+            ]
+        }
+
+
+class LatestInvoiceDateSensor(BasicFitInvoiceSensor):
+    """The date of the most recent invoice.
+
+    Automations trigger on this one: the amount is often the same as last time.
+    """
+
+    _attr_translation_key = "latest_invoice_date"
+    _attr_icon = "mdi:calendar-clock"
+    _attr_device_class = SensorDeviceClass.DATE
+
+    def __init__(self, coordinator: BasicFitInvoiceCoordinator, entry_id: str) -> None:
+        """Initialize the sensor."""
+        super().__init__(coordinator, entry_id, "latest_invoice_date")
+
+    @property
+    def native_value(self) -> date | None:
+        """Return the invoice date."""
+        invoice = self._latest_invoice
+        return invoice.date if invoice else None
 
 
 def _hour_start_today(now: datetime, hour: int) -> datetime:

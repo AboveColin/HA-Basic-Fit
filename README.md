@@ -20,6 +20,8 @@ signed in. No scraping, no add-ons, no third-party services.
 - Body measurements from the in-club InBody scale linked to your account:
   weight, body fat, muscle mass, body water and bone mass.
 - A visit streak and a count of the badges you have earned.
+- Your invoices, with a dashboard card to view or download each PDF. See
+  [Invoices](#invoices).
 - Expected busyness for the clubs you follow, with or without an account. See
   [Club busyness](#club-busyness).
 
@@ -42,6 +44,8 @@ signed in. No scraping, no add-ons, no third-party services.
 | Bone mass | sensor | From the in-club InBody scale, when available |
 | Badges | sensor | Unknown, not zero, when the badges endpoint fails |
 | Outstanding balance | binary_sensor | Diagnostic; on when the membership has a debt |
+| Latest invoice | sensor | Amount of the most recent invoice; see [Invoices](#invoices) |
+| Latest invoice date | sensor | Changes when a new invoice appears |
 | Gym visits | calendar | Every check-in as a one-hour event |
 
 Followed clubs add their own entities; see [Club busyness](#club-busyness).
@@ -84,6 +88,59 @@ redirect address.
 Home Assistant exchanges that address for a token, stores it, and refreshes it
 in the background. If the login expires you get a **Reconfigure** prompt that
 repeats the same step. Your Basic-Fit password never reaches Home Assistant.
+
+## Invoices
+
+An account entry lists every invoice Basic-Fit offers as a PDF. The integration
+ships a dashboard card for them: choose a year, then view or download an
+invoice. The card loads with the integration; there is nothing to install.
+
+Edit a dashboard, choose **Add card** and search for **Basic-Fit invoices**, or
+add it in YAML:
+
+```yaml
+type: custom:basic-fit-invoices-card
+entity: sensor.basic_fit_latest_invoice
+```
+
+`title` is optional and replaces the card title.
+
+The **Latest invoice** sensor holds the list in its `invoices` attribute, most
+recent first. Each invoice has a `date`, an `amount`, a `description` and a
+`pdf_path`. The attribute is not written to the recorder.
+
+To act on a new invoice, trigger on **Latest invoice date**. The amount is often
+the same as last time, so that sensor may not change:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.basic_fit_latest_invoice_date
+    not_from: [unknown, unavailable]
+    not_to: [unknown, unavailable]
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        New Basic-Fit invoice:
+        {{ states('sensor.basic_fit_latest_invoice', with_unit=True) }}
+```
+
+Things to know:
+
+- **Every user of your Home Assistant who can log in can open the invoices.** A
+  PDF can hold your name, address and bank details. The PDF links need a login,
+  and the links the card makes expire after 30 seconds.
+- The PDFs are not stored in Home Assistant. Each view or download fetches the
+  file from Basic-Fit.
+- There is no paid or unpaid status, because Basic-Fit does not reliably link a
+  payment to its invoice. Use the **Outstanding balance** sensor for that.
+- The list is fetched every 12 hours, and every 30 minutes after a failure.
+- The invoices come from the member portal, `my.basic-fit.com`, which the app
+  opens for payments. It signs in with the login you already gave. The portal
+  only answers clients that look like a browser, so these requests present
+  themselves as Chrome. If Basic-Fit blocks them, the invoice sensors stop
+  updating and the rest of the integration keeps working.
 
 ## Club busyness
 
@@ -206,7 +263,7 @@ shifted by the difference.
 All the API work lives in the standalone
 [`basicfit`](https://github.com/abovecolin/basicfit) package, which this
 integration requires. It does the PKCE login, the rotating token refresh, and
-the membership, activity, body-measurement, badge and club endpoints. You can
+the membership, activity, body-measurement, badge, invoice and club endpoints. You can
 use it outside Home Assistant.
 
 ## Contributing
